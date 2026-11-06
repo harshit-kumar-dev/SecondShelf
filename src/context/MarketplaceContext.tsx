@@ -1,254 +1,401 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { User, Product, Enquiry } from '@/types';
-import { CURRENT_USER, INITIAL_PRODUCTS, INITIAL_ENQUIRIES } from '@/data/sampleData';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+} from 'react';
+import { User, Product, Enquiry, AppNotification } from '@/types';
+import { CURRENT_USER, SAMPLE_USERS } from '@/data/sampleData';
 
 interface MarketplaceContextType {
   currentUser: User;
-  updateCurrentUser: (userData: Partial<User>) => void;
+  allUsers: User[];
+  switchActiveUser: (userId: string) => Promise<void>;
+  updateCurrentUser: (userData: Partial<User>) => Promise<void>;
   products: Product[];
-  addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'sellerId' | 'sellerName'>) => string;
-  updateProduct: (id: string, product: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
-  favorites: string[]; // List of product IDs
-  toggleFavorite: (productId: string) => void;
+  addProduct: (
+    product: Omit<Product, 'id' | 'createdAt' | 'sellerId' | 'sellerName' | 'imageUrl'> & {
+      imageUrl?: string;
+    }
+  ) => Promise<string>;
+  updateProduct: (id: string, updates: Partial<Product>) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  favorites: string[];
+  toggleFavorite: (productId: string) => Promise<void>;
+  removeUnavailableFavorites: () => Promise<void>;
   isFavorite: (productId: string) => boolean;
   enquiries: Enquiry[];
-  addEnquiry: (productId: string, message: string, offerPrice?: number) => void;
-  updateEnquiryStatus: (enquiryId: string, status: 'Accepted' | 'Rejected') => void;
+  addEnquiry: (
+    productId: string,
+    message: string,
+    offerPrice?: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  updateEnquiryStatus: (
+    enquiryId: string,
+    status: 'Accepted' | 'Rejected',
+    sellerResponse?: string,
+    reserveListing?: boolean
+  ) => Promise<void>;
+  notifications: AppNotification[];
+  unreadNotificationsCount: number;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   searchTerm: string;
   setSearchTerm: (term: string) => void;
-  resetToSampleData: () => void;
+  resetToSampleData: () => Promise<void>;
+  refreshData: () => Promise<void>;
+  isLoading: boolean;
+  apiError: string | null;
 }
 
-const MarketplaceContext = createContext<MarketplaceContextType | undefined>(undefined);
+const MarketplaceContext = createContext<MarketplaceContextType | undefined>(
+  undefined
+);
 
-const STORAGE_KEYS = {
-  USER: 'secondshelf_user_v1',
-  PRODUCTS: 'secondshelf_products_v1',
-  FAVORITES: 'secondshelf_favorites_v1',
-  ENQUIRIES: 'secondshelf_enquiries_v1',
-};
+const ACTIVE_USER_KEY = 'secondshelf_active_user_id';
 
-export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [activeUserId, setActiveUserId] = useState<string>(CURRENT_USER.id);
+  const [allUsers, setAllUsers] = useState<User[]>(SAMPLE_USERS);
   const [currentUser, setCurrentUser] = useState<User>(CURRENT_USER);
   const [products, setProducts] = useState<Product[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [isLoaded, setIsLoaded] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [apiError, setApiError] = useState<string | null>(null);
 
-  // Initialize data from LocalStorage only once on client mount
-  useEffect(() => {
-    try {
-      const storedUser = localStorage.getItem(STORAGE_KEYS.USER);
-      if (storedUser) {
-        setCurrentUser(JSON.parse(storedUser));
-      } else {
-        localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(CURRENT_USER));
-      }
+  const loadUserScopedData = useCallback(async (userId: string) => {
+    const [usersRes, listingsRes, enquiriesRes, favoritesRes, notifRes] =
+      await Promise.all([
+        fetch('/api/users', { cache: 'no-store' }),
+        fetch('/api/listings?includeDeactivated=true', { cache: 'no-store' }),
+        fetch(`/api/enquiries?userId=${encodeURIComponent(userId)}`, {
+          cache: 'no-store',
+        }),
+        fetch(`/api/favorites?userId=${encodeURIComponent(userId)}`, {
+          cache: 'no-store',
+        }),
+        fetch(`/api/notifications?userId=${encodeURIComponent(userId)}`, {
+          cache: 'no-store',
+        }),
+      ]);
 
-      const storedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-      if (storedProducts) {
-        setProducts(JSON.parse(storedProducts));
-      } else {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
-        setProducts(INITIAL_PRODUCTS);
-      }
-
-      const storedFavs = localStorage.getItem(STORAGE_KEYS.FAVORITES);
-      if (storedFavs) {
-        setFavorites(JSON.parse(storedFavs));
-      } else {
-        // Pre-fill a couple of favorites for nice initial demo
-        const defaultFavs = ['prod_1', 'prod_7'];
-        localStorage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(defaultFavs));
-        setFavorites(defaultFavs);
-      }
-
-      const storedEnquiries = localStorage.getItem(STORAGE_KEYS.ENQUIRIES);
-      if (storedEnquiries) {
-        setEnquiries(JSON.parse(storedEnquiries));
-      } else {
-        localStorage.setItem(STORAGE_KEYS.ENQUIRIES, JSON.stringify(INITIAL_ENQUIRIES));
-        setEnquiries(INITIAL_ENQUIRIES);
-      }
-    } catch (e) {
-      console.error('Failed to access localStorage:', e);
-      // Fallback in memory
-      setProducts(INITIAL_PRODUCTS);
-      setEnquiries(INITIAL_ENQUIRIES);
-      setFavorites(['prod_1', 'prod_7']);
-    } finally {
-      setIsLoaded(true);
+    if (!usersRes.ok || !listingsRes.ok || !enquiriesRes.ok || !favoritesRes.ok || !notifRes.ok) {
+      throw new Error('Failed to load marketplace data from server.');
     }
+
+    const [usersJson, listingsJson, enquiriesJson, favoritesJson, notifJson] =
+      await Promise.all([
+        usersRes.json(),
+        listingsRes.json(),
+        enquiriesRes.json(),
+        favoritesRes.json(),
+        notifRes.json(),
+      ]);
+
+    const fetchedUsers: User[] = usersJson.users ?? SAMPLE_USERS;
+    const matchedUser =
+      fetchedUsers.find((u) => u.id === userId) ?? fetchedUsers[0] ?? CURRENT_USER;
+
+    setAllUsers(fetchedUsers);
+    setCurrentUser(matchedUser);
+    setProducts(listingsJson.products ?? []);
+    setEnquiries(enquiriesJson.enquiries ?? []);
+    setFavorites(favoritesJson.favorites ?? matchedUser.favorites ?? []);
+    setNotifications(notifJson.notifications ?? []);
   }, []);
 
-  // Sync state changes to localStorage
-  const updateCurrentUser = (userData: Partial<User>) => {
-    setCurrentUser((prev) => {
-      const updated = { ...prev, ...userData };
-      try {
-        localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-  };
-
-  const addProduct = (newProdData: Omit<Product, 'id' | 'createdAt' | 'sellerId' | 'sellerName'>): string => {
-    const newId = 'prod_' + Date.now();
-    const newProduct: Product = {
-      ...newProdData,
-      id: newId,
-      createdAt: new Date().toISOString(),
-      sellerId: currentUser.id,
-      sellerName: currentUser.name,
-    };
-
-    setProducts((prev) => {
-      const updated = [newProduct, ...prev];
-      try {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-
-    return newId;
-  };
-
-  const updateProduct = (id: string, productUpdates: Partial<Product>) => {
-    setProducts((prev) => {
-      const updated = prev.map((p) => (p.id === id ? { ...p, ...productUpdates } : p));
-      try {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-  };
-
-  const deleteProduct = (id: string) => {
-    setProducts((prev) => {
-      const updated = prev.filter((p) => p.id !== id);
-      try {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-
-    // Also remove from favorites if deleted
-    setFavorites((prev) => {
-      const updatedFavs = prev.filter((favId) => favId !== id);
-      try {
-        localStorage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(updatedFavs));
-      } catch (e) {
-        console.error(e);
-      }
-      return updatedFavs;
-    });
-  };
-
-  const toggleFavorite = (productId: string) => {
-    setFavorites((prev) => {
-      const isFav = prev.includes(productId);
-      const updated = isFav ? prev.filter((id) => id !== productId) : [...prev, productId];
-      try {
-        localStorage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-  };
-
-  const isFavorite = (productId: string) => {
-    return favorites.includes(productId);
-  };
-
-  const addEnquiry = (productId: string, message: string, offerPrice?: number) => {
-    const product = products.find((p) => p.id === productId);
-    if (!product) return;
-
-    const newEnquiry: Enquiry = {
-      id: 'enq_' + Date.now(),
-      productId: product.id,
-      productTitle: product.title,
-      productPrice: product.price,
-      buyerId: currentUser.id,
-      buyerName: currentUser.name,
-      buyerEmail: currentUser.email,
-      sellerId: product.sellerId,
-      message,
-      offerPrice: offerPrice !== undefined && offerPrice > 0 ? offerPrice : undefined,
-      status: 'Pending',
-      createdAt: new Date().toISOString(),
-    };
-
-    setEnquiries((prev) => {
-      const updated = [newEnquiry, ...prev];
-      try {
-        localStorage.setItem(STORAGE_KEYS.ENQUIRIES, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-  };
-
-  const updateEnquiryStatus = (enquiryId: string, status: 'Accepted' | 'Rejected') => {
-    setEnquiries((prev) => {
-      const updated = prev.map((enq) => (enq.id === enquiryId ? { ...enq, status } : enq));
-      try {
-        localStorage.setItem(STORAGE_KEYS.ENQUIRIES, JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-      return updated;
-    });
-  };
-
-  const resetToSampleData = () => {
+  const refreshData = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(CURRENT_USER));
-      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
-      localStorage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(['prod_1', 'prod_7']));
-      localStorage.setItem(STORAGE_KEYS.ENQUIRIES, JSON.stringify(INITIAL_ENQUIRIES));
-      setCurrentUser(CURRENT_USER);
-      setProducts(INITIAL_PRODUCTS);
-      setFavorites(['prod_1', 'prod_7']);
-      setEnquiries(INITIAL_ENQUIRIES);
-    } catch (e) {
-      console.error(e);
+      setApiError(null);
+      await loadUserScopedData(activeUserId);
+    } catch (err) {
+      console.error('Error refreshing marketplace data:', err);
+      setApiError(
+        err instanceof Error ? err.message : 'Unable to connect to database.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [activeUserId, loadUserScopedData]);
+
+  useEffect(() => {
+    (async () => {
+      let initialId = CURRENT_USER.id;
+      try {
+        const saved = localStorage.getItem(ACTIVE_USER_KEY);
+        if (saved) initialId = saved;
+      } catch {
+        // Ignore storage access failures
+      }
+
+      try {
+        setApiError(null);
+        await loadUserScopedData(initialId);
+        setActiveUserId(initialId);
+      } catch (err) {
+        console.error('Initial marketplace load failed:', err);
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load marketplace data from MongoDB.'
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+  }, [loadUserScopedData]);
+
+  const switchActiveUser = async (userId: string) => {
+    setActiveUserId(userId);
+    try {
+      localStorage.setItem(ACTIVE_USER_KEY, userId);
+    } catch {
+      // Ignore
+    }
+    setIsLoading(true);
+    try {
+      await loadUserScopedData(userId);
+    } catch (err) {
+      console.error('Failed to switch user:', err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  // If not yet mounted on client, render empty or children safely
+  const updateCurrentUser = async (userData: Partial<User>) => {
+    const res = await fetch('/api/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUser.id, ...userData }),
+    });
+    if (!res.ok) {
+      throw new Error('Failed to update profile');
+    }
+    const data = await res.json();
+    if (data.user) {
+      setCurrentUser(data.user);
+      setAllUsers((prev) =>
+        prev.map((u) => (u.id === data.user.id ? data.user : u))
+      );
+      // Refresh products in case sellerName changed
+      await loadUserScopedData(currentUser.id);
+    }
+  };
+
+  const addProduct = async (
+    newProdData: Omit<
+      Product,
+      'id' | 'createdAt' | 'sellerId' | 'sellerName' | 'imageUrl'
+    > & { imageUrl?: string }
+  ): Promise<string> => {
+    const res = await fetch('/api/listings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...newProdData,
+        sellerId: currentUser.id,
+        sellerName: currentUser.name,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to create listing');
+    }
+    const created: Product = data.product;
+    setProducts((prev) => [created, ...prev]);
+    return created.id;
+  };
+
+  const updateProduct = async (id: string, updates: Partial<Product>) => {
+    const res = await fetch(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to update listing');
+    }
+    const updated: Product = data.product;
+    setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
+  };
+
+  const deleteProduct = async (id: string) => {
+    const res = await fetch(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      throw new Error('Failed to delete listing');
+    }
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    setFavorites((prev) => prev.filter((favId) => favId !== id));
+  };
+
+  const toggleFavorite = async (productId: string) => {
+    // Optimistic update
+    const wasFav = favorites.includes(productId);
+    setFavorites((prev) =>
+      wasFav ? prev.filter((id) => id !== productId) : [...prev, productId]
+    );
+
+    try {
+      const res = await fetch('/api/favorites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser.id, productId }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFavorites(data.favorites ?? []);
+      }
+    } catch (err) {
+      console.error('Failed to toggle favorite:', err);
+      // Revert on failure
+      setFavorites((prev) =>
+        wasFav ? [...prev, productId] : prev.filter((id) => id !== productId)
+      );
+    }
+  };
+
+  const removeUnavailableFavorites = async () => {
+    const res = await fetch('/api/favorites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: currentUser.id,
+        action: 'removeUnavailable',
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setFavorites(data.favorites ?? []);
+    }
+  };
+
+  const isFavorite = (productId: string) => favorites.includes(productId);
+
+  const addEnquiry = async (
+    productId: string,
+    message: string,
+    offerPrice?: number
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId,
+          buyerId: currentUser.id,
+          buyerName: currentUser.name,
+          buyerEmail: currentUser.email,
+          message,
+          offerPrice,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to submit enquiry.' };
+      }
+      setEnquiries((prev) => [data.enquiry, ...prev]);
+      return { ok: true };
+    } catch (err) {
+      console.error('addEnquiry failed:', err);
+      return { ok: false, error: 'Network error while submitting enquiry.' };
+    }
+  };
+
+  const updateEnquiryStatus = async (
+    enquiryId: string,
+    status: 'Accepted' | 'Rejected',
+    sellerResponse?: string,
+    reserveListing?: boolean
+  ) => {
+    const res = await fetch(`/api/enquiries/${encodeURIComponent(enquiryId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, sellerResponse, reserveListing }),
+    });
+    if (!res.ok) {
+      throw new Error('Failed to update enquiry status');
+    }
+    await loadUserScopedData(currentUser.id);
+  };
+
+  const markNotificationRead = async (notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
+    );
+    await fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUser.id, notificationId }),
+    });
+  };
+
+  const markAllNotificationsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    await fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUser.id, markAll: true }),
+    });
+  };
+
+  const resetToSampleData = async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/seed?reset=true', { method: 'POST' });
+      if (!res.ok) throw new Error('Reset failed');
+      setActiveUserId(CURRENT_USER.id);
+      try {
+        localStorage.setItem(ACTIVE_USER_KEY, CURRENT_USER.id);
+      } catch {
+        // Ignore
+      }
+      await loadUserScopedData(CURRENT_USER.id);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
+
   return (
     <MarketplaceContext.Provider
       value={{
         currentUser,
+        allUsers,
+        switchActiveUser,
         updateCurrentUser,
-        products: isLoaded ? products : INITIAL_PRODUCTS,
+        products,
         addProduct,
         updateProduct,
         deleteProduct,
-        favorites: isLoaded ? favorites : [],
+        favorites,
         toggleFavorite,
+        removeUnavailableFavorites,
         isFavorite,
-        enquiries: isLoaded ? enquiries : INITIAL_ENQUIRIES,
+        enquiries,
         addEnquiry,
         updateEnquiryStatus,
+        notifications,
+        unreadNotificationsCount,
+        markNotificationRead,
+        markAllNotificationsRead,
         searchTerm,
         setSearchTerm,
         resetToSampleData,
+        refreshData,
+        isLoading,
+        apiError,
       }}
     >
       {children}

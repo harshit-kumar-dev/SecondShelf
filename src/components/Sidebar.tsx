@@ -3,42 +3,43 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { 
-  Store, 
-  PlusCircle, 
-  Heart, 
-  Package, 
-  MessageSquare, 
-  LayoutDashboard, 
+import {
+  Store,
+  PlusCircle,
+  Heart,
+  Package,
+  MessageSquare,
+  LayoutDashboard,
   User as UserIcon,
-  BookOpen
+  BookOpen,
 } from 'lucide-react';
 import { useMarketplace } from '@/context/MarketplaceContext';
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const { currentUser, favorites, enquiries } = useMarketplace();
+  const { currentUser, favorites, enquiries, unreadNotificationsCount } = useMarketplace();
 
-  // Pending enquiries for the current user (as seller or buyer)
   const pendingEnquiriesCount = enquiries.filter(
     (e) => e.sellerId === currentUser.id && e.status === 'Pending'
   ).length;
+
+  const enquiryBadge = pendingEnquiriesCount + unreadNotificationsCount;
 
   const navItems = [
     { label: 'Marketplace', href: '/', icon: Store },
     { label: 'Create Listing', href: '/create', icon: PlusCircle },
     { label: 'My Listings', href: '/my-listings', icon: Package },
-    { 
-      label: 'Favorites', 
-      href: '/favorites', 
-      icon: Heart, 
-      badge: favorites.length > 0 ? favorites.length : undefined 
+    {
+      label: 'Favorites',
+      href: '/favorites',
+      icon: Heart,
+      badge: favorites.length > 0 ? favorites.length : undefined,
     },
-    { 
-      label: 'Enquiries', 
-      href: '/enquiries', 
-      icon: MessageSquare, 
-      badge: pendingEnquiriesCount > 0 ? pendingEnquiriesCount : undefined 
+    {
+      label: 'Enquiries',
+      href: '/enquiries',
+      icon: MessageSquare,
+      badge: enquiryBadge > 0 ? enquiryBadge : undefined,
     },
     { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { label: 'My Profile', href: '/profile', icon: UserIcon },
@@ -79,7 +80,10 @@ export default function Sidebar() {
       <div className="sidebar-footer">
         <Link href="/profile" className="sidebar-user">
           <img
-            src={currentUser.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}
+            src={
+              currentUser.avatarUrl ||
+              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'
+            }
             alt={currentUser.name}
             className="sidebar-avatar"
           />
