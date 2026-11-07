@@ -25,13 +25,14 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
     );
   }
 
-  if (cached.conn) {
+  if (cached.conn && mongoose.connection.readyState === 1) {
     return cached.conn;
   }
 
   if (!cached.promise) {
     cached.promise = mongoose.connect(mongoUri, {
       bufferCommands: false,
+      serverSelectionTimeoutMS: 10000,
     });
   }
 
@@ -39,6 +40,7 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
     cached.conn = await cached.promise;
   } catch (err) {
     cached.promise = null;
+    cached.conn = null;
     throw err;
   }
 
