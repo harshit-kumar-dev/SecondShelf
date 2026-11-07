@@ -1,68 +1,72 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import ProductCard from '@/components/ProductCard';
 import { useMarketplace } from '@/context/MarketplaceContext';
-import { ProductCategory, ProductCondition } from '@/types';
+import { Product, ProductCategory, ProductCondition } from '@/types';
 import { SlidersHorizontal, PackageOpen } from 'lucide-react';
 
 export default function HomePage() {
-  const { products, searchTerm } = useMarketplace();
+  const { searchTerm, products: contextProducts, apiError } = useMarketplace();
 
-  // Filters state
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedCondition, setSelectedCondition] = useState<string>('All');
+  const [selectedListingType, setSelectedListingType] = useState<string>('All');
+  const [selectedStatus, setSelectedStatus] = useState<string>('Available');
   const [priceFilter, setPriceFilter] = useState<string>('All');
+  const [minPrice, setMinPrice] = useState<string>('');
+  const [maxPrice, setMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<string>('newest');
 
-  // Filter and sort products
-  const filteredProducts = useMemo(() => {
-    return products
-      // Exclude deactivated listings from public marketplace
-      .filter((p) => !p.isDeactivated)
-      .filter((p) => {
-        // Search filter: title and description
-        if (searchTerm.trim()) {
-          const query = searchTerm.toLowerCase();
-          const matchTitle = p.title.toLowerCase().includes(query);
-          const matchDesc = p.description.toLowerCase().includes(query);
-          if (!matchTitle && !matchDesc) return false;
-        }
+  const [filteredProducts, setFilteredProducts] = useState<Product[]>([]);
+  const [isFetching, setIsFetching] = useState<boolean>(true);
 
-        // Category filter
-        if (selectedCategory !== 'All' && p.category !== selectedCategory) {
-          return false;
-        }
+  const effectiveSort = searchTerm.trim() && sortBy === 'newest' ? 'relevance' : sortBy;
 
-        // Condition filter
-        if (selectedCondition !== 'All' && p.condition !== selectedCondition) {
-          return false;
-        }
+  const fetchListings = useCallback(async () => {
+    setIsFetching(true);
+    try {
+      const params = new URLSearchParams();
+      if (searchTerm.trim()) params.set('search', searchTerm.trim());
+      if (selectedCategory !== 'All') params.set('category', selectedCategory);
+      if (selectedCondition !== 'All') params.set('condition', selectedCondition);
+      if (selectedListingType !== 'All') params.set('listingType', selectedListingType);
+      if (selectedStatus !== 'All') params.set('status', selectedStatus);
+      if (priceFilter !== 'All') params.set('priceRange', priceFilter);
+      if (minPrice.trim() !== '') params.set('minPrice', minPrice.trim());
+      if (maxPrice.trim() !== '') params.set('maxPrice', maxPrice.trim());
+      params.set('sort', effectiveSort);
 
-        // Price filter in Rupees
-        if (priceFilter === 'under500') {
-          return p.price <= 500;
-        } else if (priceFilter === '500to1000') {
-          return p.price > 500 && p.price <= 1000;
-        } else if (priceFilter === 'over1000') {
-          return p.price > 1000;
-        } else if (priceFilter === 'free') {
-          return p.listingType === 'Free' || p.price === 0;
-        }
-
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'lowest') {
-          return a.price - b.price;
-        } else if (sortBy === 'highest') {
-          return b.price - a.price;
-        } else {
-          // Newest first by default
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        }
+      const res = await fetch(`/api/listings?${params.toString()}`, {
+        cache: 'no-store',
       });
-  }, [products, searchTerm, selectedCategory, selectedCondition, priceFilter, sortBy]);
+      if (res.ok) {
+        const data = await res.json();
+        setFilteredProducts(data.products ?? []);
+      }
+    } catch (err) {
+      console.error('Failed to filter listings:', err);
+    } finally {
+      setIsFetching(false);
+    }
+  }, [
+    searchTerm,
+    selectedCategory,
+    selectedCondition,
+    selectedListingType,
+    selectedStatus,
+    priceFilter,
+    minPrice,
+    maxPrice,
+    effectiveSort,
+  ]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchListings();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [fetchListings, contextProducts]);
 
   const categories: (ProductCategory | 'All')[] = [
     'All',
@@ -81,6 +85,17 @@ export default function HomePage() {
     'Fair',
   ];
 
+  const resetFilters = () => {
+    setSelectedCategory('All');
+    setSelectedCondition('All');
+    setSelectedListingType('All');
+    setSelectedStatus('Available');
+    setPriceFilter('All');
+    setMinPrice('');
+    setMaxPrice('');
+    setSortBy('newest');
+  };
+
   return (
     <div className="page-container">
       {/* Page Header */}
@@ -96,19 +111,57 @@ export default function HomePage() {
         </div>
       </div>
 
+      {apiError && (
+        <div
+          style={{
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            marginBottom: '16px',
+            fontSize: '13px',
+          }}
+        >
+          {apiError}
+        </div>
+      )}
+
       {/* Filter and Sort Bar */}
       <div className="filter-bar">
         <div className="filter-group">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#1E3A8A', fontWeight: 600, marginRight: '4px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '13px',
+              color: '#1E3A8A',
+              fontWeight: 600,
+              marginRight: '4px',
+            }}
+          >
             <SlidersHorizontal size={15} />
             <span>Filters:</span>
           </div>
 
-          {/* Category */}
+          <select
+            className="filter-select"
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            aria-label="Availability filter"
+          >
+            <option value="Available">Status: Available</option>
+            <option value="All">Status: All Listings</option>
+            <option value="Reserved">Status: Reserved</option>
+            <option value="Sold">Status: Sold</option>
+          </select>
+
           <select
             className="filter-select"
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
+            aria-label="Category filter"
           >
             {categories.map((cat) => (
               <option key={cat} value={cat}>
@@ -117,11 +170,11 @@ export default function HomePage() {
             ))}
           </select>
 
-          {/* Condition */}
           <select
             className="filter-select"
             value={selectedCondition}
             onChange={(e) => setSelectedCondition(e.target.value)}
+            aria-label="Condition filter"
           >
             {conditions.map((cond) => (
               <option key={cond} value={cond}>
@@ -130,11 +183,23 @@ export default function HomePage() {
             ))}
           </select>
 
-          {/* Price Range in Rupees */}
+          <select
+            className="filter-select"
+            value={selectedListingType}
+            onChange={(e) => setSelectedListingType(e.target.value)}
+            aria-label="Listing type filter"
+          >
+            <option value="All">Type: Any</option>
+            <option value="For Sale">For Sale</option>
+            <option value="Free">Free</option>
+            <option value="Exchange">Exchange</option>
+          </select>
+
           <select
             className="filter-select"
             value={priceFilter}
             onChange={(e) => setPriceFilter(e.target.value)}
+            aria-label="Price range filter"
           >
             <option value="All">Price: Any</option>
             <option value="free">Free Items</option>
@@ -142,6 +207,30 @@ export default function HomePage() {
             <option value="500to1000">₹500 - ₹1,000</option>
             <option value="over1000">Over ₹1,000</option>
           </select>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <input
+              type="number"
+              min="0"
+              placeholder="Min ₹"
+              value={minPrice}
+              onChange={(e) => setMinPrice(e.target.value)}
+              className="filter-select"
+              style={{ width: '80px', padding: '6px 8px' }}
+              aria-label="Minimum price"
+            />
+            <span style={{ color: '#94A3B8', fontSize: '12px' }}>-</span>
+            <input
+              type="number"
+              min="0"
+              placeholder="Max ₹"
+              value={maxPrice}
+              onChange={(e) => setMaxPrice(e.target.value)}
+              className="filter-select"
+              style={{ width: '80px', padding: '6px 8px' }}
+              aria-label="Maximum price"
+            />
+          </div>
         </div>
 
         {/* Sort */}
@@ -149,9 +238,11 @@ export default function HomePage() {
           <label style={{ fontSize: '13px', color: '#64748B' }}>Sort by:</label>
           <select
             className="filter-select"
-            value={sortBy}
+            value={effectiveSort}
             onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort listings"
           >
+            <option value="relevance">Relevance</option>
             <option value="newest">Newest First</option>
             <option value="lowest">Lowest Price</option>
             <option value="highest">Highest Price</option>
@@ -160,7 +251,18 @@ export default function HomePage() {
       </div>
 
       {/* Products Grid */}
-      {filteredProducts.length > 0 ? (
+      {isFetching && filteredProducts.length === 0 ? (
+        <div
+          style={{
+            textAlign: 'center',
+            padding: '60px 20px',
+            color: '#64748B',
+            fontSize: '14px',
+          }}
+        >
+          Loading campus listings from database...
+        </div>
+      ) : filteredProducts.length > 0 ? (
         <div className="product-grid">
           {filteredProducts.map((product) => (
             <ProductCard key={product.id} product={product} />
@@ -180,18 +282,17 @@ export default function HomePage() {
           <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '6px' }}>
             No listings found
           </h3>
-          <p style={{ fontSize: '13px', color: '#64748B', maxWidth: '400px', margin: '0 auto 20px' }}>
-            We couldn't find any products matching your filters or search term. Try resetting your filters.
-          </p>
-          <button
-            onClick={() => {
-              setSelectedCategory('All');
-              setSelectedCondition('All');
-              setPriceFilter('All');
-              setSortBy('newest');
+          <p
+            style={{
+              fontSize: '13px',
+              color: '#64748B',
+              maxWidth: '400px',
+              margin: '0 auto 20px',
             }}
-            className="btn-outline"
           >
+            We couldn&apos;t find any products matching your filters or search term. Try resetting your filters.
+          </p>
+          <button onClick={resetFilters} className="btn-outline">
             Clear Filters
           </button>
         </div>

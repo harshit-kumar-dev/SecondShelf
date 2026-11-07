@@ -2,35 +2,71 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PlusCircle, ArrowLeft } from 'lucide-react';
+import { PlusCircle, ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { useMarketplace } from '@/context/MarketplaceContext';
 import { ProductCategory, ProductCondition, ListingType } from '@/types';
 
-// College-appropriate reliable student images
 const PRESET_IMAGES = [
-  { label: 'Textbook / Notes', url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Scientific Calculator', url: 'https://images.unsplash.com/photo-1587145820266-a5951ee6f620?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Desk Lamp', url: 'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Keyboard / Gadget', url: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Drawing / Drafting Board', url: 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=600&q=80' },
-  { label: 'Notebooks / Pens', url: 'https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&fit=crop&w=600&q=80' },
+  {
+    label: 'Textbook / Notes',
+    url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80',
+  },
+  {
+    label: 'Scientific Calculator',
+    url: 'https://images.unsplash.com/photo-1587145820266-a5951ee6f620?auto=format&fit=crop&w=600&q=80',
+  },
+  {
+    label: 'Desk Lamp',
+    url: 'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=600&q=80',
+  },
+  {
+    label: 'Keyboard / Gadget',
+    url: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=600&q=80',
+  },
+  {
+    label: 'Drawing / Drafting Board',
+    url: 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=600&q=80',
+  },
+  {
+    label: 'Notebooks / Pens',
+    url: 'https://images.unsplash.com/photo-1583485088034-697b5bc54ccd?auto=format&fit=crop&w=600&q=80',
+  },
 ];
 
 export default function CreateListingPage() {
   const router = useRouter();
   const { addProduct } = useMarketplace();
 
-  // Form State
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState<ProductCategory>('Books');
   const [condition, setCondition] = useState<ProductCondition>('Good');
   const [listingType, setListingType] = useState<ListingType>('For Sale');
-  const [imageUrl, setImageUrl] = useState(PRESET_IMAGES[0].url);
+  const [images, setImages] = useState<string[]>([PRESET_IMAGES[0].url]);
+  const [newImageUrl, setNewImageUrl] = useState('');
 
-  // Form Errors
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleAddImageUrl = (urlToAdd: string) => {
+    const trimmed = urlToAdd.trim();
+    if (!trimmed) return;
+    if (images.includes(trimmed)) {
+      setNewImageUrl('');
+      return;
+    }
+    setImages((prev) => [...prev, trimmed]);
+    setNewImageUrl('');
+    if (errors.images) {
+      setErrors((prev) => ({ ...prev, images: '' }));
+    }
+  };
+
+  const handleRemoveImage = (url: string) => {
+    setImages((prev) => prev.filter((item) => item !== url));
+  };
 
   const validate = () => {
     const errs: Record<string, string> = {};
@@ -51,32 +87,44 @@ export default function CreateListingPage() {
       }
     }
 
-    if (!imageUrl.trim()) {
-      errs.imageUrl = 'Image URL is required';
+    if (images.length === 0) {
+      errs.images = 'Add at least one image URL';
     }
 
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
-    const parsedPrice = listingType === 'Free' ? 0 : parseFloat(price) || 0;
+    setIsSubmitting(true);
+    setSubmitError('');
 
-    const newId = addProduct({
-      title: title.trim(),
-      description: description.trim(),
-      price: parsedPrice,
-      category,
-      condition,
-      listingType,
-      status: 'Available',
-      imageUrl: imageUrl.trim(),
-    });
+    try {
+      const parsedPrice =
+        listingType === 'Free' ? 0 : Math.max(0, parseFloat(price) || 0);
 
-    router.push(`/product/${newId}`);
+      const newId = await addProduct({
+        title: title.trim(),
+        description: description.trim(),
+        price: parsedPrice,
+        category,
+        condition,
+        listingType,
+        status: 'Available',
+        images,
+      });
+
+      router.push(`/product/${newId}`);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Failed to publish listing.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -96,14 +144,29 @@ export default function CreateListingPage() {
         <div>
           <h1 className="page-title">Create New Listing</h1>
           <p className="page-subtitle">
-            List textbooks, electronics, or college gear to sell or pass on to fellow students in Rupees (₹).
+            List textbooks, electronics, or college gear to sell, give away, or exchange in Rupees (₹).
           </p>
         </div>
       </div>
 
       <div className="form-card">
+        {submitError && (
+          <div
+            style={{
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              padding: '10px 14px',
+              borderRadius: '6px',
+              marginBottom: '16px',
+              fontSize: '13px',
+            }}
+          >
+            {submitError}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit}>
-          {/* Item Name */}
           <div className="form-group">
             <label className="form-label">Product Name / Title *</label>
             <input
@@ -116,7 +179,6 @@ export default function CreateListingPage() {
             {errors.title && <p className="error-text">{errors.title}</p>}
           </div>
 
-          {/* Description */}
           <div className="form-group">
             <label className="form-label">Description *</label>
             <textarea
@@ -129,7 +191,6 @@ export default function CreateListingPage() {
             {errors.description && <p className="error-text">{errors.description}</p>}
           </div>
 
-          {/* Category & Condition */}
           <div className="form-row">
             <div className="form-group">
               <label className="form-label">Category *</label>
@@ -161,7 +222,6 @@ export default function CreateListingPage() {
             </div>
           </div>
 
-          {/* Listing Type & Price */}
           <div className="form-row">
             <div className="form-group">
               <label className="form-label">Listing Type *</label>
@@ -182,7 +242,12 @@ export default function CreateListingPage() {
 
             <div className="form-group">
               <label className="form-label">
-                Price (₹) {listingType === 'Free' ? '(Free Item)' : '*'}
+                Price (₹){' '}
+                {listingType === 'Free'
+                  ? '(Free Item)'
+                  : listingType === 'Exchange'
+                  ? '(Estimated Value Optional)'
+                  : '*'}
               </label>
               <input
                 type="number"
@@ -198,75 +263,137 @@ export default function CreateListingPage() {
             </div>
           </div>
 
-          {/* Image URL & Preset Selection */}
+          {/* Multiple Images */}
           <div className="form-group">
-            <label className="form-label">Product Image URL *</label>
+            <label className="form-label">Product Images ({images.length} added) *</label>
             <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
               <input
                 type="url"
                 className="form-input"
-                placeholder="https://images.unsplash.com/..."
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="Paste image URL (https://...) and click Add"
+                value={newImageUrl}
+                onChange={(e) => setNewImageUrl(e.target.value)}
               />
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => handleAddImageUrl(newImageUrl)}
+              >
+                <Plus size={14} />
+                <span>Add</span>
+              </button>
             </div>
-            {errors.imageUrl && <p className="error-text">{errors.imageUrl}</p>}
+            {errors.images && <p className="error-text">{errors.images}</p>}
 
-            {/* Quick Presets */}
             <div style={{ marginTop: '8px' }}>
-              <span style={{ fontSize: '12px', color: '#64748B', display: 'block', marginBottom: '6px' }}>
-                Or select a preset student photo:
+              <span
+                style={{
+                  fontSize: '12px',
+                  color: '#64748B',
+                  display: 'block',
+                  marginBottom: '6px',
+                }}
+              >
+                Quick add preset student photos:
               </span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {PRESET_IMAGES.map((preset, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setImageUrl(preset.url)}
-                    className="btn-outline"
-                    style={{
-                      fontSize: '11px',
-                      padding: '4px 8px',
-                      backgroundColor: imageUrl === preset.url ? '#FEFCE8' : '#fff',
-                      borderColor: imageUrl === preset.url ? '#EAB308' : '#E2E8F0',
-                    }}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+                {PRESET_IMAGES.map((preset, idx) => {
+                  const selected = images.includes(preset.url);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() =>
+                        selected
+                          ? handleRemoveImage(preset.url)
+                          : handleAddImageUrl(preset.url)
+                      }
+                      className="btn-outline"
+                      style={{
+                        fontSize: '11px',
+                        padding: '4px 8px',
+                        backgroundColor: selected ? '#FEFCE8' : '#fff',
+                        borderColor: selected ? '#EAB308' : '#E2E8F0',
+                      }}
+                    >
+                      {selected ? `✓ ${preset.label}` : `+ ${preset.label}`}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Live Image Preview */}
-            {imageUrl && (
-              <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <img
-                  src={imageUrl}
-                  alt="Preview"
-                  style={{ width: '80px', height: '80px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #ddd' }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = PRESET_IMAGES[0].url;
-                  }}
-                />
-                <span style={{ fontSize: '12px', color: '#64748B' }}>
-                  Image preview (shows how your listing looks on campus marketplace)
-                </span>
+            {images.length > 0 && (
+              <div style={{ marginTop: '14px', display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                {images.map((url, idx) => (
+                  <div
+                    key={`${url}-${idx}`}
+                    style={{
+                      position: 'relative',
+                      width: '88px',
+                      borderRadius: '8px',
+                      border: idx === 0 ? '2px solid #2563EB' : '1px solid #ddd',
+                      overflow: 'hidden',
+                      backgroundColor: '#F8FAFC',
+                    }}
+                  >
+                    <img
+                      src={url}
+                      alt={`Listing preview ${idx + 1}`}
+                      style={{ width: '88px', height: '76px', objectFit: 'cover', display: 'block' }}
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = PRESET_IMAGES[0].url;
+                      }}
+                    />
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '3px 6px',
+                        fontSize: '10px',
+                        backgroundColor: '#FFFFFF',
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, color: idx === 0 ? '#2563EB' : '#64748B' }}>
+                        {idx === 0 ? 'Primary' : `#${idx + 1}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(url)}
+                        title="Remove photo"
+                        style={{ color: '#EF4444' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
 
-          {/* Form Actions */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', borderTop: '1px solid #eee', paddingTop: '16px' }}>
-            <button
-              type="button"
-              onClick={() => router.back()}
-              className="btn-outline"
-            >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: '12px',
+              marginTop: '24px',
+              borderTop: '1px solid #eee',
+              paddingTop: '16px',
+            }}
+          >
+            <button type="button" onClick={() => router.back()} className="btn-outline">
               Cancel
             </button>
-            <button type="submit" className="btn-primary" style={{ padding: '10px 22px' }}>
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={isSubmitting}
+              style={{ padding: '10px 22px' }}
+            >
               <PlusCircle size={16} />
-              <span>Publish Listing</span>
+              <span>{isSubmitting ? 'Publishing...' : 'Publish Listing'}</span>
             </button>
           </div>
         </form>

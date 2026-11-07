@@ -1,37 +1,43 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import { 
-  Package, 
-  CheckCircle, 
-  Clock, 
-  MessageSquare, 
-  ArrowUpRight, 
-  Plus, 
-  Check, 
-  X 
+import {
+  Package,
+  CheckCircle,
+  Clock,
+  MessageSquare,
+  ArrowUpRight,
+  Plus,
+  Check,
+  X,
 } from 'lucide-react';
 import { useMarketplace } from '@/context/MarketplaceContext';
 
-const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
+const FALLBACK_IMAGE =
+  'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=600&q=80';
 
 export default function DashboardPage() {
   const { products, currentUser, enquiries, updateEnquiryStatus } = useMarketplace();
+  const [listingTab, setListingTab] = useState<'Available' | 'Reserved' | 'Sold'>('Available');
 
-  // User's own listings
   const myListings = products.filter((p) => p.sellerId === currentUser.id);
 
-  const activeCount = myListings.filter((p) => p.status === 'Available' && !p.isDeactivated).length;
-  const reservedCount = myListings.filter((p) => p.status === 'Reserved').length;
-  const soldCount = myListings.filter((p) => p.status === 'Sold').length;
+  const activeListings = myListings.filter(
+    (p) => p.status === 'Available' && !p.isDeactivated
+  );
+  const reservedListings = myListings.filter((p) => p.status === 'Reserved');
+  const soldListings = myListings.filter((p) => p.status === 'Sold');
 
-  // Enquiries received by current user (as seller)
   const receivedEnquiries = enquiries.filter((e) => e.sellerId === currentUser.id);
   const pendingEnquiries = receivedEnquiries.filter((e) => e.status === 'Pending');
 
-  // Recent 4 listings by current user
-  const recentListings = [...myListings].slice(0, 4);
+  const tabListings =
+    listingTab === 'Available'
+      ? activeListings
+      : listingTab === 'Reserved'
+      ? reservedListings
+      : soldListings;
 
   return (
     <div className="page-container">
@@ -39,7 +45,7 @@ export default function DashboardPage() {
         <div>
           <h1 className="page-title">Seller & Student Dashboard</h1>
           <p className="page-subtitle">
-            Overview of your active listings, buyer offers, and campus sales progress in Rupees (₹).
+            Overview of your active, reserved, and sold listings, buyer offers, and campus sales progress in Rupees (₹).
           </p>
         </div>
         <Link href="/create" className="btn-primary">
@@ -55,7 +61,7 @@ export default function DashboardPage() {
             <Package size={22} />
           </div>
           <div>
-            <div className="stat-number">{activeCount}</div>
+            <div className="stat-number">{activeListings.length}</div>
             <div className="stat-label">Active Listings</div>
           </div>
         </div>
@@ -65,7 +71,7 @@ export default function DashboardPage() {
             <Clock size={22} />
           </div>
           <div>
-            <div className="stat-number">{reservedCount}</div>
+            <div className="stat-number">{reservedListings.length}</div>
             <div className="stat-label">Reserved Items</div>
           </div>
         </div>
@@ -75,7 +81,7 @@ export default function DashboardPage() {
             <CheckCircle size={22} />
           </div>
           <div>
-            <div className="stat-number">{soldCount}</div>
+            <div className="stat-number">{soldListings.length}</div>
             <div className="stat-label">Sold Items</div>
           </div>
         </div>
@@ -91,12 +97,20 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Two Column Layout: Actionable Enquiries & Recent Listings */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '24px' }}>
-        {/* Left: Pending buyer enquiries with quick Accept / Reject */}
+      {/* Two Column Layout: Actionable Enquiries & Active/Reserved/Sold Listings */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: '24px' }}>
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1E3A8A' }}>Received Enquiries & Offers</h2>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '14px',
+            }}
+          >
+            <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1E3A8A' }}>
+              Received Enquiries & Pending Offers
+            </h2>
             <Link href="/enquiries" style={{ fontSize: '12px', color: '#2563EB', fontWeight: 600 }}>
               View all enquiries →
             </Link>
@@ -117,9 +131,17 @@ export default function DashboardPage() {
                     gap: '10px',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                    }}
+                  >
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: '14px', color: '#0F172A' }}>{enq.productTitle}</div>
+                      <div style={{ fontWeight: 600, fontSize: '14px', color: '#0F172A' }}>
+                        {enq.productTitle}
+                      </div>
                       <div style={{ fontSize: '12px', color: '#64748B' }}>
                         From <strong>{enq.buyerName}</strong> ({enq.buyerEmail})
                       </div>
@@ -131,7 +153,9 @@ export default function DashboardPage() {
                           Offer: ₹{enq.offerPrice}
                         </span>
                       ) : (
-                        <span style={{ fontSize: '12px', color: '#64748B' }}>Listed: ₹{enq.productPrice}</span>
+                        <span style={{ fontSize: '12px', color: '#64748B' }}>
+                          Listed: ₹{enq.productPrice}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -147,10 +171,17 @@ export default function DashboardPage() {
                       fontStyle: 'italic',
                     }}
                   >
-                    "{enq.message}"
+                    &ldquo;{enq.message}&rdquo;
                   </p>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      paddingTop: '4px',
+                    }}
+                  >
                     <span
                       style={{
                         fontSize: '11px',
@@ -215,17 +246,43 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Right: Recent Listings preview */}
+        {/* Right: Active / Reserved / Sold Listings by Status */}
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1E3A8A' }}>My Recent Listings</h2>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '12px',
+            }}
+          >
+            <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1E3A8A' }}>
+              My Listings by Status
+            </h2>
             <Link href="/my-listings" style={{ fontSize: '12px', color: '#2563EB', fontWeight: 600 }}>
               Manage all →
             </Link>
           </div>
 
+          <div style={{ display: 'flex', gap: '6px', marginBottom: '12px' }}>
+            {(['Available', 'Reserved', 'Sold'] as const).map((statusKey) => (
+              <button
+                key={statusKey}
+                onClick={() => setListingTab(statusKey)}
+                className={listingTab === statusKey ? 'btn-primary' : 'btn-outline'}
+                style={{ padding: '5px 10px', fontSize: '12px' }}
+              >
+                {statusKey === 'Available'
+                  ? `Active (${activeListings.length})`
+                  : statusKey === 'Reserved'
+                  ? `Reserved (${reservedListings.length})`
+                  : `Sold (${soldListings.length})`}
+              </button>
+            ))}
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {recentListings.map((item) => (
+            {tabListings.map((item) => (
               <div
                 key={item.id}
                 style={{
@@ -239,7 +296,7 @@ export default function DashboardPage() {
                 }}
               >
                 <img
-                  src={item.imageUrl || FALLBACK_IMAGE}
+                  src={item.images?.[0] || item.imageUrl || FALLBACK_IMAGE}
                   alt={item.title}
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = FALLBACK_IMAGE;
@@ -262,16 +319,21 @@ export default function DashboardPage() {
                     {item.title}
                   </Link>
                   <div style={{ fontSize: '11px', color: '#64748B' }}>
-                    {item.status} • {item.listingType === 'Free' ? 'FREE' : `₹${item.price}`}
+                    {item.isDeactivated ? 'Deactivated' : item.status} •{' '}
+                    {item.listingType === 'Free' ? 'FREE' : `₹${item.price}`}
                   </div>
                 </div>
-                <Link href={`/product/${item.id}`} className="btn-outline" style={{ padding: '6px 8px' }}>
+                <Link
+                  href={`/product/${item.id}`}
+                  className="btn-outline"
+                  style={{ padding: '6px 8px' }}
+                >
                   <ArrowUpRight size={14} />
                 </Link>
               </div>
             ))}
 
-            {recentListings.length === 0 && (
+            {tabListings.length === 0 && (
               <div
                 style={{
                   padding: '30px',
@@ -283,7 +345,7 @@ export default function DashboardPage() {
                   fontSize: '13px',
                 }}
               >
-                You don't have any listings yet.
+                No {listingTab.toLowerCase()} listings right now.
               </div>
             )}
           </div>
